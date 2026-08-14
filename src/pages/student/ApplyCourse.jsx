@@ -12,6 +12,9 @@ function ApplyCourse() {
   const [profileCompleted, setProfileCompleted] = useState(false);
   const [courses, setCourses] = useState([]);
   const [appliedCourseIds, setAppliedCourseIds] = useState(new Set());
+  const [activeApplication, setActiveApplication] = useState(null);
+  const [hasQualified, setHasQualified] = useState(false);
+  const [cooldownCourseMap, setCooldownCourseMap] = useState({}); // { [courseId]: true }
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -24,30 +27,54 @@ function ApplyCourse() {
           apiClient.get("/api/applications/").catch(() => null),
         ]);
 
-        // Check Profile Completion
+        // 1. Check Profile Completion
         const isComplete = profileData ? studentService.isProfileComplete(profileData) : false;
         setProfileCompleted(isComplete);
 
-        // Process Courses List
+        // 2. Process Courses List
         const rawCourses = Array.isArray(coursesData) ? coursesData : coursesData?.results || coursesData?.data || [];
         setCourses(rawCourses);
 
-        // Collect Applied Course IDs from both Backend API and Local Storage
+        // 3. Process Applications from Backend & Local Storage
         const appliedSet = new Set(JSON.parse(localStorage.getItem("sure_applied_course_ids") || "[]"));
+        const cooldownMap = {};
+        let activeApp = null;
+        let qualified = false;
 
         const apps = Array.isArray(appsData?.data) ? appsData.data : (appsData?.data?.results || []);
-        apps.forEach((a) => {
+        const localApps = JSON.parse(localStorage.getItem("sure_student_applications") || "[]");
+        const allApps = [...apps, ...localApps];
+
+        allApps.forEach((a) => {
           const cId = a.course?.id || (typeof a.course === "string" ? a.course : a.course_id);
-          if (cId) appliedSet.add(cId);
+
+          const statusUpper = (a.status || "").toUpperCase();
+          const isCheatedOrDisqualified = (a.cheat_count && a.cheat_count >= 3) || statusUpper === "DISQUALIFIED" || localStorage.getItem(`sure_exam_disqualified_${cId}`) === "true";
+
+          if (isCheatedOrDisqualified) {
+            if (cId) cooldownMap[cId] = true;
+          } else if (["QUALIFIED", "COHORT_ASSIGNED", "IN_PROGRESS", "COMPLETED"].includes(statusUpper) && (a.qualified !== false)) {
+            qualified = true;
+            if (cId) appliedSet.add(cId);
+          } else if (["REJECTED", "EXAM_FAILED"].includes(statusUpper)) {
+            if (cId) cooldownMap[cId] = true;
+          } else if (["APPLIED", "SUBMITTED", "PRESCREENING_PENDING", "PRESCREENING_COMPLETED", "EXAM_PENDING", "WAITLISTED"].includes(statusUpper)) {
+            if (!activeApp) activeApp = a;
+            if (cId) appliedSet.add(cId);
+          }
         });
 
-        // Also check local applications records
-        const localApps = JSON.parse(localStorage.getItem("sure_student_applications") || "[]");
-        localApps.forEach((la) => {
-          if (la.course_id) appliedSet.add(la.course_id);
+        // Check localStorage Disqualification Flags for Cooldown
+        rawCourses.forEach((c) => {
+          if (localStorage.getItem(`sure_exam_disqualified_${c.id}`) === "true") {
+            cooldownMap[c.id] = true;
+          }
         });
 
         setAppliedCourseIds(appliedSet);
+        setActiveApplication(activeApp);
+        setHasQualified(qualified);
+        setCooldownCourseMap(cooldownMap);
       } catch (err) {
         console.error("Failed to load apply-course data:", err);
       } finally {
@@ -68,8 +95,30 @@ function ApplyCourse() {
           </p>
         </div>
 
+        {/* 🚨 PERMANENT QUALIFICATION BANNER 🚨 */}
+        {!loading && hasQualified && (
+          <div style={{ backgroundColor: "#f0fdf4", border: "2px solid #22c55e", padding: "1rem 1.5rem", borderRadius: "12px", marginBottom: "2rem" }}>
+            <h3 style={{ margin: "0 0 4px 0", color: "#15803d", fontSize: "16px" }}>🏆 Permanent Qualified Lock Active</h3>
+            <p style={{ margin: 0, color: "#166534", fontSize: "14px" }}>
+              Congratulations! You have already qualified for an internship track. Further course applications are permanently locked.
+            </p>
+          </div>
+        )}
+
+        {/* 🚨 ACTIVE APPLICATION LOCK BANNER 🚨 */}
+        {!loading && !hasQualified && activeApplication && (
+          <div style={{ backgroundColor: "#eff6ff", border: "1px solid #93c5fd", padding: "1rem 1.5rem", borderRadius: "12px", marginBottom: "2rem", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ color: "#1e40af", fontWeight: "bold", fontSize: "14px" }}>
+              🔒 Active Application Pending: You currently hold an active application ({activeApplication.application_number || "Active Track"}). 1 active application allowed at a time.
+            </span>
+            <Link to="/student/applications" style={{ padding: "8px 18px", backgroundColor: "#2563eb", color: "white", borderRadius: "8px", textDecoration: "none", fontWeight: "bold", fontSize: "14px" }}>
+              View Active Application
+            </Link>
+          </div>
+        )}
+
         {/* 🚨 PROFILE INCOMPLETE WARNING BANNER 🚨 */}
-        {!loading && !profileCompleted && (
+        {!loading && !profileCompleted && !hasQualified && !activeApplication && (
           <div style={{ backgroundColor: "#fffbeb", border: "1px solid #fcd34d", padding: "1rem 1.5rem", borderRadius: "12px", marginBottom: "2rem", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <span style={{ color: "#92400e", fontWeight: "bold", fontSize: "14px" }}>
               ⚠️ Your student profile is incomplete. Please complete your profile details first to unlock course applications.
@@ -86,17 +135,19 @@ function ApplyCourse() {
           <div className={styles.courseGrid}>
             {courses.map((course) => {
               const hasApplied = appliedCourseIds.has(course.id);
+              const isUnderCooldown = cooldownCourseMap[course.id];
+              const isActiveTrack = activeApplication && (activeApplication.course?.id === course.id || activeApplication.course_id === course.id);
 
               return (
                 <div key={course.id} className={styles.courseCard}>
                   <span
                     className={styles.badge}
                     style={{
-                      backgroundColor: hasApplied ? "#059669" : "#2563eb",
+                      backgroundColor: hasApplied ? "#059669" : isUnderCooldown ? "#dc2626" : "#2563eb",
                       color: "#ffffff",
                     }}
                   >
-                    {hasApplied ? "Applied Track" : "Published"}
+                    {isActiveTrack ? "Active Application Track" : hasApplied ? "Applied Track" : isUnderCooldown ? "Cooldown Active" : "Published"}
                   </span>
                   <h2>{course.name}</h2>
                   <p>{course.description}</p>
@@ -121,14 +172,22 @@ function ApplyCourse() {
                   </div>
 
                   <div className={styles.buttons}>
-                    {hasApplied ? (
-                      <Link
-                        to="/student/applications"
-                        className={styles.detailsBtn}
-                        style={{ backgroundColor: "#059669", color: "#ffffff", border: "none", textAlign: "center" }}
-                      >
-                        ✓ Already Applied (View Status)
+                    {hasQualified ? (
+                      <button disabled className={styles.detailsBtn} style={{ backgroundColor: "#94a3b8", color: "#ffffff", border: "none", cursor: "not-allowed" }}>
+                        🔒 Permanently Qualified
+                      </button>
+                    ) : isActiveTrack ? (
+                      <Link to="/student/applications" className={styles.detailsBtn} style={{ backgroundColor: "#059669", color: "#ffffff", border: "none", textAlign: "center" }}>
+                        ✓ Active Application (View Status)
                       </Link>
+                    ) : activeApplication ? (
+                      <button disabled className={styles.detailsBtn} style={{ backgroundColor: "#cbd5e1", color: "#64748b", border: "none", cursor: "not-allowed" }}>
+                        🔒 Locked (1 Active Application Allowed)
+                      </button>
+                    ) : isUnderCooldown ? (
+                      <button disabled className={styles.detailsBtn} style={{ backgroundColor: "#fee2e2", color: "#991b1b", border: "none", cursor: "not-allowed", fontWeight: "bold" }}>
+                        REJECTED (15-Day Cooldown Active)
+                      </button>
                     ) : profileCompleted ? (
                       <Link to={`/student/course/${course.id}`} className={styles.detailsBtn}>
                         View Details & Apply

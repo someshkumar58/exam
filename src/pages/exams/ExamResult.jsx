@@ -59,10 +59,11 @@ function ExamResult() {
     );
   }
 
-  const marksObtained = result.marks_obtained || 0;
-  const totalMarks = result.total_marks || 0;
-  const percentage = result.percentage || 0;
-  const qualified = result.qualified || percentage >= (result.pass_percentage || 60);
+  // Safe numerical parsing to prevent string concatenation bugs
+  const marksObtained = Math.round(Number(parseFloat(result.marks_obtained)) || 0);
+  const totalMarks = Math.round(Number(parseFloat(result.total_marks)) || (location.state?.questions?.length || 30));
+  const percentage = Math.round(Number(parseFloat(result.percentage)) || 0);
+  const qualified = result.qualified || percentage >= (result.pass_percentage || 40);
   const cheatCount = result.cheat_count || 0;
 
   return (
@@ -99,7 +100,7 @@ function ExamResult() {
             </p>
           ) : (
             <p>
-              Unfortunately, your score of {percentage}% was below the passing criteria of {result.pass_percentage || 60}%.
+              Unfortunately, your score of {percentage}% was below the passing criteria of {result.pass_percentage || 40}%.
               You can re-apply when the next screening test opens.
             </p>
           )}

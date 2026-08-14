@@ -184,6 +184,7 @@ function AppRoutes() {
 
         {/* Standalone Full-Screen Exam Routes (No Navbars, No Sidebars) */}
         <Route element={<ProtectedRoute allowedRoles={["STUDENT"]} redirectTo="/login" />}>
+          <Route path="/student/exams" element={<ExamInstructions />} />
           <Route path="/student/exam-instructions" element={<ExamInstructions />} />
           <Route path="/student/exam" element={<Exam />} />
           <Route path="/student/exam-result" element={<ExamResult />} />
@@ -205,6 +206,9 @@ function AppRoutes() {
             <Route path="my-applications" element={<MyApplications />} />
             <Route path="application-success" element={<ApplicationSuccess />} />
             <Route path="application-status" element={<ApplicationStatus />} />
+
+            <Route path="exams" element={<ExamInstructions />} />
+            <Route path="exam-instructions" element={<ExamInstructions />} />
 
             <Route path="cohort" element={<MyCohort />} />
             <Route path="cohorts" element={<MyCohort />} />

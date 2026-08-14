@@ -145,6 +145,17 @@ function Applications() {
   }, []);
 
   const filteredApplications = applications.filter((app) => {
+    // 0. Admin Visibility Guard: Only show applications where exam is taken, cheated, or completed
+    const stUpper = (app.status || "").toUpperCase();
+    const isExamTakenOrCheated =
+      ["EXAM_COMPLETED", "QUALIFIED", "REJECTED", "DISQUALIFIED", "COHORT_ASSIGNED", "IN_PROGRESS", "COMPLETED"].includes(stUpper) ||
+      (app.cheat_count && app.cheat_count > 0) ||
+      (app.exam_status && ["SUBMITTED", "EVALUATED", "QUALIFIED", "DISQUALIFIED"].includes(app.exam_status.toUpperCase()));
+
+    if (!isExamTakenOrCheated) {
+      return false;
+    }
+
     // 1. Search Query Filter (Student Name, Email, App Number, or Course)
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
