@@ -41,8 +41,22 @@ function ApplyCourse() {
         let qualified = false;
 
         const apps = Array.isArray(appsData?.data) ? appsData.data : (appsData?.data?.results || []);
-        const localApps = JSON.parse(localStorage.getItem("sure_student_applications") || "[]");
-        const allApps = [...apps, ...localApps];
+        if (appsData && appsData.data != null) {
+          localStorage.setItem("sure_student_applications", JSON.stringify(apps));
+          const validCourseIds = apps.map((a) => a.course?.id || a.course_id).filter(Boolean);
+          localStorage.setItem("sure_applied_course_ids", JSON.stringify(validCourseIds));
+
+          Object.keys(localStorage).forEach((key) => {
+            if (key.startsWith("sure_exam_disqualified_")) {
+              const cId = key.replace("sure_exam_disqualified_", "");
+              if (!validCourseIds.includes(cId)) {
+                localStorage.removeItem(key);
+              }
+            }
+          });
+        }
+
+        const allApps = [...apps];
 
         allApps.forEach((a) => {
           const cId = a.course?.id || (typeof a.course === "string" ? a.course : a.course_id);

@@ -195,10 +195,10 @@ function Exams() {
 
           const defaultConfig = cfgList.find((c) => c.domain === "DEFAULT") || cfgList[0];
           if (defaultConfig) {
-            setEditingDomain(defaultConfig.domain);
-            setDurationMins(defaultConfig.duration_minutes);
-            setNumQuestions(defaultConfig.number_of_questions);
-            setPassPct(defaultConfig.pass_percentage);
+            setEditingDomain(defaultConfig.domain || "DEFAULT");
+            setDurationMins(defaultConfig.duration_minutes || 30);
+            setNumQuestions(defaultConfig.number_of_questions || 30);
+            setPassPct(defaultConfig.pass_percentage || 40.00);
           }
         }
       } catch (err) {
@@ -248,6 +248,38 @@ function Exams() {
       alert("Failed to update exam settings.");
     } finally {
       setSavingConfig(false);
+    }
+  };
+
+  const handleResetExam = async (examId, candidateName) => {
+    if (!window.confirm(`Reset exam attempt for ${candidateName}? This will reset marks and cheat count to 0 so the student can give the exam again.`)) {
+      return;
+    }
+    try {
+      await apiClient.post(`/api/exams/${examId}/reset/`);
+      setExams((prev) => prev.map((e) => (e.id === examId ? { ...e, status: "IN_PROGRESS", cheat_count: 0, percentage: null, marks_obtained: null, qualified: null } : e)));
+      alert("✅ Exam session reset successfully. Candidate can now retake the exam!");
+    } catch (err) {
+      console.error("Failed to reset exam:", err);
+      alert("Failed to reset exam session. Please try again.");
+    }
+  };
+
+  const handleDeleteExam = async (examId, appId, candidateName) => {
+    if (!window.confirm(`Delete exam & application record for ${candidateName}? Candidate will be able to apply and give the exam fresh.`)) {
+      return;
+    }
+    try {
+      if (appId) {
+        await apiClient.delete(`/api/applications/${appId}/`);
+      } else {
+        await apiClient.delete(`/api/exams/${examId}/`);
+      }
+      setExams((prev) => prev.filter((e) => e.id !== examId));
+      alert("✅ Exam record deleted successfully! Student can now re-apply.");
+    } catch (err) {
+      console.error("Failed to delete exam record:", err);
+      alert("Failed to delete exam record. Please try again.");
     }
   };
 
@@ -302,11 +334,13 @@ function Exams() {
                 onChange={(e) => {
                   const dom = e.target.value;
                   setEditingDomain(dom);
-                  const cfg = configs.find((c) => c.domain === dom);
+                  const cfg = configs.find((c) => c.domain === dom) ||
+                              configs.find((c) => c.domain && (dom.toLowerCase().includes(c.domain.toLowerCase()) || c.domain.toLowerCase().includes(dom.toLowerCase()))) ||
+                              configs.find((c) => c.domain === "DEFAULT");
                   if (cfg) {
-                    setDurationMins(cfg.duration_minutes);
-                    setNumQuestions(cfg.number_of_questions);
-                    setPassPct(cfg.pass_percentage);
+                    setDurationMins(cfg.duration_minutes || 30);
+                    setNumQuestions(cfg.number_of_questions || 30);
+                    setPassPct(cfg.pass_percentage || 40.00);
                   }
                 }}
                 style={{ width: "100%", padding: "8px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "0.85rem" }}
@@ -536,25 +570,42 @@ function Exams() {
                       )}
                     </td>
 
-                    {/* Action Link */}
+                    {/* Action Links */}
                     <td style={{ textAlign: "right" }}>
-                      <Link
-                        to="/admin/reports"
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          padding: "5px 12px",
-                          background: "#2563eb",
-                          color: "#ffffff",
-                          borderRadius: "6px",
-                          fontSize: "12px",
-                          fontWeight: 600,
-                          textDecoration: "none",
-                        }}
-                      >
-                        Reports
-                      </Link>
+                      <div style={{ display: "inline-flex", gap: "6px", alignItems: "center" }}>
+                        <button
+                          type="button"
+                          onClick={() => handleResetExam(exam.id, exam.candidate_name)}
+                          style={{
+                            padding: "5px 10px",
+                            backgroundColor: "#fef3c7",
+                            color: "#b45309",
+                            border: "1px solid #fde68a",
+                            borderRadius: "6px",
+                            fontSize: "12px",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                        >
+                          🔄 Reset
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteExam(exam.id, exam.application, exam.candidate_name)}
+                          style={{
+                            padding: "5px 10px",
+                            backgroundColor: "#fee2e2",
+                            color: "#dc2626",
+                            border: "1px solid #fca5a5",
+                            borderRadius: "6px",
+                            fontSize: "12px",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                        >
+                          🗑️ Delete
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

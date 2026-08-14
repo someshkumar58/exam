@@ -22,28 +22,23 @@ function MyApplications() {
       const res = await apiClient.get(API_ENDPOINTS.APPLICATIONS.BASE).catch(() => null);
       const apps = Array.isArray(res?.data) ? res.data : (res?.data?.results || []);
 
-      const localApps = JSON.parse(localStorage.getItem("sure_student_applications") || "[]");
+      // If backend API call succeeded, sync live DB applications directly and purge stale storage
+      if (res && res.data != null) {
+        localStorage.setItem("sure_student_applications", JSON.stringify(apps));
+        const validCourseIds = apps.map((a) => a.course?.id || a.course_id).filter(Boolean);
+        localStorage.setItem("sure_applied_course_ids", JSON.stringify(validCourseIds));
 
-      const appMap = {};
-      localApps.forEach((la) => {
-        if (la.id) appMap[la.id] = la;
-      });
-
-      // Live Backend Applications MUST override local drafts for the same course track
-      apps.forEach((a) => {
-        if (a.id) appMap[a.id] = a;
-        const cId = a.course?.id || a.course_id || (typeof a.course === "string" ? a.course : null);
-        if (cId) {
-          Object.keys(appMap).forEach((k) => {
-            const draftCId = appMap[k]?.course?.id || appMap[k]?.course_id || (typeof appMap[k]?.course === "string" ? appMap[k]?.course : null);
-            if (k !== a.id && draftCId === cId) {
-              delete appMap[k];
+        Object.keys(localStorage).forEach((key) => {
+          if (key.startsWith("sure_exam_disqualified_")) {
+            const cId = key.replace("sure_exam_disqualified_", "");
+            if (!validCourseIds.includes(cId)) {
+              localStorage.removeItem(key);
             }
-          });
-        }
-      });
+          }
+        });
+      }
 
-      const masterAppsList = Object.values(appMap);
+      const masterAppsList = [...apps];
       // Sort newest first
       masterAppsList.sort((x, y) => new Date(y.created_at || y.applied_at || 0) - new Date(x.created_at || x.applied_at || 0));
 
@@ -52,14 +47,15 @@ function MyApplications() {
 
       masterAppsList.forEach((app) => {
         const st = (app.status || "").toUpperCase();
-        const isDisqualified = (app.cheat_count && app.cheat_count >= 5) || st === "DISQUALIFIED" || localStorage.getItem(`sure_exam_disqualified_${app.course?.id || app.course_id}`) === "true";
+        const isQualified = st === "QUALIFIED" || st === "COHORT_ASSIGNED" || app.qualified === true;
+        const isDisqualified = !isQualified && ((app.cheat_count && app.cheat_count >= 5) || app.qualified === false || st === "REJECTED" || st === "DISQUALIFIED");
 
-        if (isDisqualified || ["REJECTED", "EXAM_FAILED", "COMPLETED"].includes(st)) {
-          pastList.push(app);
-        } else if (["QUALIFIED", "COHORT_ASSIGNED", "APPLIED", "SUBMITTED", "PRESCREENING_PENDING", "PRESCREENING_COMPLETED", "EXAM_PENDING", "WAITLISTED"].includes(st)) {
+        if (isQualified) {
           activeList.push(app);
-        } else {
+        } else if (isDisqualified || ["REJECTED", "EXAM_FAILED", "COMPLETED"].includes(st)) {
           pastList.push(app);
+        } else {
+          activeList.push(app);
         }
       });
 
@@ -228,7 +224,7 @@ function MyApplications() {
                         fontSize: "13px",
                       }}
                     >
-                      {isQualified ? `🏆 QUALIFIED (${formattedScoreStr})` : (isExamTaken ? `EXAM GIVEN (${formattedScoreStr})` : (activeApp.status || "PENDING SCREENING EXAM"))}
+                      {isQualified ? `🏆 QUALIFIED (${formattedScoreStr})` : (isExamTaken ? `EXAM GIVEN (${formattedScoreStr})` : "📋 EXAM PENDING")}
                     </span>
                   </div>
 
@@ -322,22 +318,13 @@ function MyApplications() {
                     <span>{formatDate(app.applied_at || app.created_at)}</span>
                   </div>
 
-                  <div style={{ marginTop: "1rem", display: "flex", gap: "10px" }}>
+                  <div style={{ marginTop: "1rem" }}>
                     <button
                       type="button"
                       onClick={() => setSelectedAppModal(app)}
-                      style={{ padding: "8px 16px", backgroundColor: "#475569", color: "white", borderRadius: "6px", border: "none", fontWeight: "bold", fontSize: "13px", cursor: "pointer" }}
+                      style={{ width: "100%", padding: "10px 16px", backgroundColor: "#475569", color: "white", borderRadius: "6px", border: "none", fontWeight: "bold", fontSize: "14px", cursor: "pointer" }}
                     >
                       View Result Marks & Info 📊
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteApplication(app.id, app.course?.id || app.course_id)}
-                      disabled={deletingId === app.id}
-                      style={{ padding: "8px 16px", backgroundColor: "#fee2e2", color: "#dc2626", border: "1px solid #fca5a5", borderRadius: "6px", fontWeight: "bold", fontSize: "13px", cursor: "pointer" }}
-                    >
-                      {deletingId === app.id ? "Deleting..." : "🗑️ Delete Past Record"}
                     </button>
                   </div>
                 </div>
@@ -358,14 +345,21 @@ function MyApplications() {
             <div style={{ display: "flex", flexDirection: "column", gap: "10px", fontSize: "15px" }}>
               {(() => {
                 const mScore = selectedAppModal.qualification_score != null ? selectedAppModal.qualification_score : (selectedAppModal.score != null ? selectedAppModal.score : (selectedAppModal.percentage != null ? selectedAppModal.percentage : null));
-                const isQual = selectedAppModal.qualified || ["QUALIFIED", "COHORT_ASSIGNED"].includes((selectedAppModal.status || "").toUpperCase());
+                const stUpper = (selectedAppModal.status || "").toUpperCase();
+                const isQual = selectedAppModal.qualified === true || ["QUALIFIED", "COHORT_ASSIGNED"].includes(stUpper) || (mScore != null && Number(mScore) >= 40.0);
+                const isRej = !isQual && (selectedAppModal.qualified === false || ["REJECTED", "EXAM_FAILED", "DISQUALIFIED"].includes(stUpper));
+
+                const statusText = isQual ? "QUALIFIED" : (isRej ? "REJECTED" : (selectedAppModal.status || "APPLIED"));
+                const scoreText = mScore != null ? `${mScore}% Marks` + (selectedAppModal.marks_obtained != null && selectedAppModal.total_marks ? ` (${selectedAppModal.marks_obtained} / ${selectedAppModal.total_marks})` : "") : (isQual ? "Passed Exam" : "Exam Pending / Submitted");
+                const qualText = isQual ? "🏆 QUALIFIED" : (isRej ? "❌ NOT QUALIFIED (15-Day Cooldown)" : "PENDING EVALUATION");
+
                 return (
                   <>
                     <div><strong>Application No:</strong> {selectedAppModal.application_number || selectedAppModal.id}</div>
                     <div><strong>Course Track:</strong> <span style={{ color: "#2563eb", fontWeight: "bold" }}>{selectedAppModal.course_display || selectedAppModal.course_name || selectedAppModal.course?.name || "General Track"}</span></div>
-                    <div><strong>Current Status:</strong> <span style={{ fontWeight: "bold", color: isQual ? "#166534" : "#991b1b" }}>{selectedAppModal.status || "PENDING"}</span></div>
-                    <div><strong>Marks Score:</strong> {mScore != null ? `${mScore}%` : (isQual ? "Passed Exam" : "Exam Submitted")}</div>
-                    <div><strong>Qualification:</strong> {isQual ? "🏆 QUALIFIED" : (selectedAppModal.status === "REJECTED" ? "❌ NOT QUALIFIED (15-Day Cooldown)" : "EVALUATED")}</div>
+                    <div><strong>Current Status:</strong> <span style={{ fontWeight: "bold", color: isQual ? "#166534" : (isRej ? "#991b1b" : "#d97706") }}>{statusText}</span></div>
+                    <div><strong>Marks Score:</strong> <span style={{ fontWeight: "bold", color: "#1e293b" }}>{scoreText}</span></div>
+                    <div><strong>Qualification:</strong> <span style={{ fontWeight: "bold", color: isQual ? "#166534" : (isRej ? "#991b1b" : "#d97706") }}>{qualText}</span></div>
                     <div><strong>Anti-Cheat Violations:</strong> {selectedAppModal.cheat_count || 0} / 5 Security Violations</div>
                     <div><strong>Applied Date:</strong> {formatDate(selectedAppModal.applied_at || selectedAppModal.created_at)}</div>
                   </>

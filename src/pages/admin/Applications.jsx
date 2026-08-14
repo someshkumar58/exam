@@ -191,6 +191,23 @@ function Applications() {
     setSelectedStudent("");
   };
 
+  const handleDeleteApplication = async (appId, studentName) => {
+    if (!window.confirm(`Delete application for ${studentName || 'candidate'}? This will remove all associated exam attempt records so the student can re-apply and give the exam again.`)) {
+      return;
+    }
+    try {
+      await apiClient.delete(`${API_ENDPOINTS.APPLICATIONS.BASE}${appId}/`);
+      setApplications((prev) => prev.filter((a) => a.id !== appId));
+      alert("✅ Application and exam records deleted successfully. The student can now re-apply!");
+    } catch (err) {
+      console.error("Failed to delete application:", err);
+      alert("Failed to delete application. Please try again.");
+    }
+  };
+
+  const courseNames = [...new Set(applications.map(a => a.course_display))];
+  const statuses = [...new Set(applications.map(a => a.status))];
+
   return (
     <div className={styles.container}>
       <div className={styles.header}>
@@ -238,45 +255,38 @@ function Applications() {
               onChange={(e) => setSelectedCourse(e.target.value)}
               style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "14px", boxSizing: "border-box" }}
             >
-              <option value="">All Courses ({courses.length})</option>
-              {courses.map((c) => (
-                <option key={c.id} value={c.name || c.title}>{c.name || c.title}</option>
+              <option value="">All Course Tracks ({courseNames.length})</option>
+              {courseNames.map((name) => (
+                <option key={name} value={name}>{name}</option>
               ))}
             </select>
           </div>
 
           {/* Status Filter */}
           <div>
-            <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", color: "#475569", marginBottom: "4px" }}>Workflow Status</label>
+            <label style={{ display: "block", fontSize: "12px", fontWeight: "bold", color: "#475569", marginBottom: "4px" }}>Status</label>
             <select
               value={selectedStatus}
               onChange={(e) => setSelectedStatus(e.target.value)}
               style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "14px", boxSizing: "border-box" }}
             >
-              <option value="">All Statuses</option>
-              <option value="QUALIFIED">QUALIFIED</option>
-              <option value="PENDING">PENDING</option>
-              <option value="APPROVED">APPROVED</option>
-              <option value="REJECTED">REJECTED</option>
-              <option value="COHORT_ASSIGNED">COHORT_ASSIGNED</option>
+              <option value="">All Application Statuses ({statuses.length})</option>
+              {statuses.map((st) => (
+                <option key={st} value={st}>{st}</option>
+              ))}
             </select>
           </div>
         </div>
 
-        {/* Status Bar & Reset */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "1rem", paddingTop: "1rem", borderTop: "1px solid #f1f5f9" }}>
-          <span style={{ fontSize: "13px", fontWeight: 600, color: "#64748b" }}>
-            Showing <strong style={{ color: "#0f172a" }}>{filteredApplications.length}</strong> of <strong style={{ color: "#0f172a" }}>{applications.length}</strong> Applications
-          </span>
-          {(searchQuery || selectedStatus || selectedCourse || selectedStudent) && (
-            <button
-              type="button"
-              onClick={resetFilters}
-              style={{ background: "#f1f5f9", color: "#475569", border: "none", padding: "6px 14px", borderRadius: "6px", fontSize: "12px", fontWeight: "bold", cursor: "pointer" }}
-            >
-              ↺ Reset All Filters
-            </button>
-          )}
+        {/* Reset Button */}
+        <div style={{ marginTop: "1rem", textAlign: "right" }}>
+          <button
+            type="button"
+            onClick={resetFilters}
+            style={{ padding: "8px 16px", backgroundColor: "#f1f5f9", color: "#475569", border: "1px solid #cbd5e1", borderRadius: "6px", fontWeight: "bold", cursor: "pointer", fontSize: "13px" }}
+          >
+            🔄 Reset All Filters
+          </button>
         </div>
       </div>
 
@@ -318,9 +328,18 @@ function Applications() {
                     {application.status}
                   </td>
                   <td>
-                    <Link to={`/admin/application-details/${application.id}`} className={styles.viewBtn}>
-                      View Details
-                    </Link>
+                    <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                      <Link to={`/admin/application-details/${application.id}`} className={styles.viewBtn}>
+                        View Details
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteApplication(application.id, application.student_display)}
+                        style={{ padding: "6px 12px", backgroundColor: "#fee2e2", color: "#dc2626", border: "1px solid #fca5a5", borderRadius: "6px", fontWeight: "bold", fontSize: "12px", cursor: "pointer" }}
+                      >
+                        🗑️ Delete
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

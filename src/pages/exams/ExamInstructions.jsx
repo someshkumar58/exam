@@ -16,6 +16,7 @@ function ExamInstructions() {
   const [profileComplete, setProfileComplete] = useState(true);
   const [activeCourseTrack, setActiveCourseTrack] = useState(null); // { id, name }
   const [isDisqualified, setIsDisqualified] = useState(false);
+  const [isQualifiedCandidate, setIsQualifiedCandidate] = useState(false);
   const [examConfig, setExamConfig] = useState({ number_of_questions: 30, duration_minutes: 30, pass_percentage: 40.00 });
 
   useEffect(() => {
@@ -35,7 +36,7 @@ function ExamInstructions() {
         // 2. Fetch Courses Map & Exam Configs
         const [courseRes, configRes] = await Promise.all([
           apiClient.get("/api/courses/").catch(() => null),
-          apiClient.get("/api/exams/configs/").catch(() => null),
+          apiClient.get(API_ENDPOINTS.EXAMS.CONFIG).catch(() => null),
         ]);
 
         const courses = Array.isArray(courseRes?.data) ? courseRes.data : courseRes?.data?.results || [];
@@ -53,14 +54,20 @@ function ExamInstructions() {
         allApps.sort((x, y) => new Date(y.created_at || y.applied_at || 0) - new Date(x.created_at || x.applied_at || 0));
 
         let activeApp = null;
+        let isQualCandidate = false;
+
         allApps.forEach((a) => {
           const st = (a.status || "").toUpperCase();
-          if (["APPLIED", "SUBMITTED", "PRESCREENING_PENDING", "PRESCREENING_COMPLETED", "EXAM_PENDING", "WAITLISTED"].includes(st)) {
+          if (["QUALIFIED", "COHORT_ASSIGNED"].includes(st) || a.qualified === true) {
+            isQualCandidate = true;
+          } else if (["APPLIED", "SUBMITTED", "PRESCREENING_PENDING", "PRESCREENING_COMPLETED", "EXAM_PENDING", "WAITLISTED"].includes(st)) {
             if (!activeApp) activeApp = a;
           }
         });
 
         if (isMounted) {
+          setIsQualifiedCandidate(isQualCandidate);
+
           if (activeApp) {
             const cId = activeApp.course?.id || (typeof activeApp.course === "string" ? activeApp.course : activeApp.course_id);
             const courseObj = coursesMap[cId];
@@ -69,21 +76,32 @@ function ExamInstructions() {
             const activeTrackObj = { id: cId || "active_track", name: cName };
             setActiveCourseTrack(activeTrackObj);
 
-            // Match Config for domain
-            const matchedCfg = configs.find(c => c.domain && cName.toLowerCase().includes(c.domain.toLowerCase())) || configs[0];
+            // Match Config for domain or fallback to DEFAULT / first config
+            const matchedCfg = (
+              configs.find(c => c.domain && cName.toLowerCase().includes(c.domain.toLowerCase())) ||
+              configs.find(c => c.domain && c.domain.toUpperCase() === "DEFAULT") ||
+              configs[0]
+            );
             if (matchedCfg) {
               setExamConfig({
-                number_of_questions: matchedCfg.number_of_questions || 30,
-                duration_minutes: matchedCfg.duration_minutes || 30,
+                number_of_questions: matchedCfg.number_of_questions || 12,
+                duration_minutes: matchedCfg.duration_minutes || 5,
                 pass_percentage: matchedCfg.pass_percentage || 40.00,
               });
             }
 
-            // Check Disqualification Flag for THIS SPECIFIC course track in localStorage
-            if (cId && localStorage.getItem(`sure_exam_disqualified_${cId}`) === "true") {
+            // Disqualification ONLY applies if active app is explicitly REJECTED/DISQUALIFIED with 5 violations
+            const stUpper = (activeApp.status || "").toUpperCase();
+            const isAppQualified = activeApp.qualified === true || stUpper === "QUALIFIED";
+            const appCheatCount = activeApp.cheat_count || (activeApp.exam?.cheat_count) || 0;
+            
+            if (!isAppQualified && (stUpper === "REJECTED" || stUpper === "DISQUALIFIED") && appCheatCount >= 5) {
               setIsDisqualified(true);
             } else {
               setIsDisqualified(false);
+              // Clear any stale browser disqualification flags for active pending exam
+              if (cId) localStorage.removeItem(`sure_exam_disqualified_${cId}`);
+              localStorage.removeItem("sure_exam_disqualified_default_med");
             }
           } else {
             setActiveCourseTrack(null);
@@ -179,16 +197,27 @@ function ExamInstructions() {
           </div>
         )}
 
+        {/* 🏆 QUALIFIED BANNER 🏆 */}
+        {isQualifiedCandidate && (
+          <div style={{ backgroundColor: "#f0fdf4", border: "2px solid #22c55e", padding: "1.5rem", borderRadius: "12px", marginBottom: "1.5rem", textAlign: "center" }}>
+            <div style={{ fontSize: "2.5rem", marginBottom: "8px" }}>🏆</div>
+            <h3 style={{ color: "#15803d", margin: "0 0 8px 0" }}>You Have Qualified!</h3>
+            <p style={{ color: "#166534", fontSize: "15px", margin: 0 }}>
+              Congratulations! You have already passed the screening examination for your course track. No screening test is currently pending.
+            </p>
+          </div>
+        )}
+
         {/* 🚨 NO ACTIVE APPLICATION WARNING BANNER 🚨 */}
-        {!fetchingData && !activeCourseTrack && (
+        {!fetchingData && !activeCourseTrack && !isQualifiedCandidate && (
           <div style={{ backgroundColor: "#fffbeb", border: "2px solid #f59e0b", padding: "1.5rem", borderRadius: "12px", marginBottom: "1.5rem", textAlign: "center" }}>
-            <div style={{ fontSize: "2.5rem", marginBottom: "8px" }}>⚠️</div>
-            <h3 style={{ color: "#92400e", margin: "0 0 8px 0" }}>No Active Application Found</h3>
+            <div style={{ fontSize: "2.5rem", marginBottom: "8px" }}>📋</div>
+            <h3 style={{ color: "#92400e", margin: "0 0 8px 0" }}>No Active Exam Pending</h3>
             <p style={{ color: "#b45309", fontSize: "15px", marginBottom: "1rem" }}>
-              You currently do not have an active course application pending. Please apply for a course track first.
+              You currently do not have an active screening exam pending. Please register or apply for an internship course track first.
             </p>
             <Link to="/student/apply-course" style={{ padding: "10px 20px", backgroundColor: "#d97706", color: "white", borderRadius: "8px", textDecoration: "none", fontWeight: "bold", fontSize: "15px" }}>
-              Browse & Apply for Courses →
+              Register / Apply for a Course Track →
             </Link>
           </div>
         )}
@@ -196,7 +225,7 @@ function ExamInstructions() {
         {/* 🚨 DISQUALIFIED ALERT BANNER 🚨 */}
         {isDisqualified && (
           <div style={{ backgroundColor: "#fef2f2", border: "2px solid #ef4444", padding: "1rem 1.25rem", borderRadius: "10px", marginBottom: "1.5rem", color: "#991b1b", fontWeight: "bold" }}>
-            🚨 DISQUALIFIED & FLAGGED: You recorded 3 anti-cheating violations (tab switching / window focus loss) during your previous attempt. Re-attempts for this course are strictly prohibited.
+            🚨 DISQUALIFIED & FLAGGED: You recorded 5 anti-cheating violations (tab switching / window focus loss) during your previous attempt. Re-attempts for this course are strictly prohibited.
           </div>
         )}
 
@@ -234,13 +263,21 @@ function ExamInstructions() {
         </div>
 
         <div style={{ display: "flex", gap: "1rem", marginTop: "1.5rem" }}>
-          {!profileComplete ? (
+          {isQualifiedCandidate ? (
+            <button
+              type="button"
+              disabled
+              style={{ flex: 1, padding: "14px", backgroundColor: "#10b981", color: "white", border: "none", borderRadius: "8px", fontWeight: "bold", fontSize: "16px", cursor: "not-allowed" }}
+            >
+              Passed & Qualified ✓ (No Exam Pending)
+            </button>
+          ) : !profileComplete ? (
             <Link to="/student/profile" style={{ flex: 1, padding: "14px", textAlign: "center", backgroundColor: "#d97706", color: "white", borderRadius: "8px", textDecoration: "none", fontWeight: "bold", fontSize: "16px" }}>
               Complete Profile First
             </Link>
           ) : !activeCourseTrack ? (
             <Link to="/student/apply-course" style={{ flex: 1, padding: "14px", textAlign: "center", backgroundColor: "#2563eb", color: "white", borderRadius: "8px", textDecoration: "none", fontWeight: "bold", fontSize: "16px" }}>
-              Browse & Apply for Courses →
+              Register / Apply for a Course →
             </Link>
           ) : (
             <button

@@ -161,7 +161,9 @@ function Mentors() {
     const cohortLabel = cohortObj ? `${cohortObj.code} - ${cohortObj.name}` : cohortId;
 
     try {
-      await apiClient.patch(`/api/mentor-profile/${mentor.id}/`, { assigned_cohort: cohortId }).catch(() => null);
+      if (cohortObj && cohortObj.id) {
+        await apiClient.post(`/api/cohorts/${cohortObj.id}/assign_mentor/`, { mentor_id: mentor.user_id || mentor.id }).catch(() => null);
+      }
       setMentors((prev) =>
         prev.map((m) => (m.id === mentor.id ? { ...m, assigned_cohort: cohortLabel } : m))
       );
