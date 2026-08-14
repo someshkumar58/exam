@@ -7,7 +7,7 @@ import {
 } from "../utils/tokenStorage";
 import { API_ENDPOINTS } from "../constants/apiEndpoints";
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "";
+const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
 const apiClient = axios.create({
   baseURL: BASE_URL,
@@ -108,6 +108,9 @@ apiClient.interceptors.response.use(
       } catch (refreshErr) {
         processQueue(refreshErr, null);
         clearAuthStorage();
+        if (typeof window !== "undefined" && !window.location.pathname.includes("/login")) {
+          window.location.href = "/login";
+        }
         return Promise.reject(refreshErr);
       } finally {
         isRefreshing = false;

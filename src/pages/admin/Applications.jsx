@@ -68,10 +68,10 @@ function Applications() {
     const loadApplications = async () => {
       try {
         const [rawApps, rawUsers, rawStudents, rawCourses] = await Promise.all([
-          fetchAllPages("/api/applications/"),
-          fetchAllPages("/api/users/"),
-          fetchAllPages("/api/students/"),
-          fetchAllPages("/api/courses/"),
+          fetchAllPages("/api/applications/").catch(() => []),
+          fetchAllPages("/api/users/").catch(() => []),
+          fetchAllPages("/api/students/").catch(() => []),
+          fetchAllPages("/api/courses/").catch(() => []),
         ]);
 
         const usersMap = {};

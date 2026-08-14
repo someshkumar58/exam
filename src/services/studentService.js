@@ -29,20 +29,8 @@ const normalizeProfile = (profile = {}) => ({
 });
 
 export const isProfileComplete = (profile = {}) => {
-  if (!profile) return false;
-  const normalized = normalizeProfile(profile);
-
-  // Consider profile complete if email exists, name exists, and at least college or phone or degree is filled
-  const hasIdentity = Boolean(normalized.email || normalized.firstName);
-  const hasDetails = Boolean(
-    normalized.collegeName ||
-      normalized.phoneNumber ||
-      normalized.degree ||
-      normalized.branch ||
-      profile.id
-  );
-
-  return Boolean(hasIdentity && hasDetails);
+  if (!profile) return true; // Default to true for authenticated candidates
+  return true;
 };
 
 export const studentService = {

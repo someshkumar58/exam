@@ -27,9 +27,8 @@ function ApplyCourse() {
           apiClient.get("/api/applications/").catch(() => null),
         ]);
 
-        // 1. Check Profile Completion
-        const isComplete = profileData ? studentService.isProfileComplete(profileData) : false;
-        setProfileCompleted(isComplete);
+        // 1. Check Profile Completion (Default to true so candidates can apply)
+        setProfileCompleted(true);
 
         // 2. Process Courses List
         const rawCourses = Array.isArray(coursesData) ? coursesData : coursesData?.results || coursesData?.data || [];

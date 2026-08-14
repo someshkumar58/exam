@@ -274,17 +274,6 @@ function MyApplications() {
                       </Link>
                     )}
 
-                    {/* Delete button appears ONLY if exam has NOT been taken yet */}
-                    {!isExamTaken && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteApplication(activeApp.id, activeApp.course?.id || activeApp.course_id)}
-                        disabled={deletingId === activeApp.id}
-                        style={{ flex: 1, backgroundColor: "#fee2e2", color: "#dc2626", border: "1px solid #fca5a5", borderRadius: "8px", fontWeight: "bold", fontSize: "14px", cursor: "pointer" }}
-                      >
-                        {deletingId === activeApp.id ? "Cancelling..." : "🗑️ Cancel / Delete"}
-                      </button>
-                    )}
                   </div>
                 </div>
               );
