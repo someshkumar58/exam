@@ -4,6 +4,7 @@ import { useAuth } from "../../context/AuthContext";
 import { studentService } from "../../services/studentService";
 import apiClient from "../../services/apiClient";
 import { API_ENDPOINTS } from "../../constants/apiEndpoints";
+import { fetchAuthoritativeExamContext } from "../../services/examService";
 import styles from "./ExamInstructions.module.css";
 
 function ExamInstructions() {
@@ -14,9 +15,14 @@ function ExamInstructions() {
   const [error, setError] = useState(null);
 
   const [profileComplete, setProfileComplete] = useState(true);
+  const [activeApplication, setActiveApplication] = useState(null);
   const [activeCourseTrack, setActiveCourseTrack] = useState(null); // { id, name }
-  const [isDisqualified, setIsDisqualified] = useState(false);
+  const [latestSchedule, setLatestSchedule] = useState(null);
+  const [latestExam, setLatestExam] = useState(null);
+  const [isNewScheduleActive, setIsNewScheduleActive] = useState(false);
+  const [isCompleted, setIsCompleted] = useState(false);
   const [isQualifiedCandidate, setIsQualifiedCandidate] = useState(false);
+  const [isDisqualified, setIsDisqualified] = useState(false);
   const [examConfig, setExamConfig] = useState({ number_of_questions: 30, duration_minutes: 30, pass_percentage: 40.00 });
 
   useEffect(() => {
@@ -33,83 +39,39 @@ function ExamInstructions() {
           if (isMounted) setProfileComplete(isComplete);
         }
 
-        // 2. Fetch Courses Map & Exam Configs
-        const [courseRes, configRes] = await Promise.all([
-          apiClient.get("/api/courses/").catch(() => null),
-          apiClient.get(API_ENDPOINTS.EXAMS.CONFIG).catch(() => null),
-        ]);
+        // 2. Fetch Authoritative Backend Context (Applications, Schedules, Exams)
+        const authContext = await fetchAuthoritativeExamContext();
 
-        const courses = Array.isArray(courseRes?.data) ? courseRes.data : courseRes?.data?.results || [];
-        const coursesMap = {};
-        courses.forEach((c) => { if (c?.id) coursesMap[c.id] = c; });
+        if (isMounted && authContext) {
+          if (authContext.hasApplication && authContext.activeApp) {
+            setActiveApplication(authContext.activeApp);
+            setActiveCourseTrack({
+              id: authContext.courseId,
+              name: authContext.courseName,
+            });
+            setLatestSchedule(authContext.latestSchedule);
+            setLatestExam(authContext.latestExam);
+            setIsNewScheduleActive(authContext.isNewScheduleActive);
+            setIsCompleted(authContext.isCompleted);
+            setIsQualifiedCandidate(authContext.isQualified);
+            setExamConfig(authContext.examConfig);
 
-        const configs = Array.isArray(configRes?.data) ? configRes.data : configRes?.data?.results || [];
-
-        // 3. Find Active Pending Application (sorted newest first)
-        const appRes = await apiClient.get("/api/applications/").catch(() => null);
-        const apps = Array.isArray(appRes?.data) ? appRes.data : appRes?.data?.results || [];
-        const localApps = JSON.parse(localStorage.getItem("sure_student_applications") || "[]");
-        const allApps = [...apps, ...localApps];
-
-        allApps.sort((x, y) => new Date(y.created_at || y.applied_at || 0) - new Date(x.created_at || x.applied_at || 0));
-
-        let activeApp = null;
-        let isQualCandidate = false;
-
-        allApps.forEach((a) => {
-          const st = (a.status || "").toUpperCase();
-          if (["QUALIFIED", "COHORT_ASSIGNED"].includes(st) || a.qualified === true) {
-            isQualCandidate = true;
-          } else if (["APPLIED", "SUBMITTED", "PRESCREENING_PENDING", "PRESCREENING_COMPLETED", "EXAM_PENDING", "WAITLISTED"].includes(st)) {
-            if (!activeApp) activeApp = a;
-          }
-        });
-
-        if (isMounted) {
-          setIsQualifiedCandidate(isQualCandidate);
-
-          if (activeApp) {
-            const cId = activeApp.course?.id || (typeof activeApp.course === "string" ? activeApp.course : activeApp.course_id);
-            const courseObj = coursesMap[cId];
-            const cName = courseObj?.name || courseObj?.title || activeApp.course_name || activeApp.course_display || "Screening Track";
-            
-            const activeTrackObj = { id: cId || "active_track", name: cName };
-            setActiveCourseTrack(activeTrackObj);
-
-            // Match Config for domain or fallback to DEFAULT / first config
-            const matchedCfg = (
-              configs.find(c => c.domain && cName.toLowerCase().includes(c.domain.toLowerCase())) ||
-              configs.find(c => c.domain && c.domain.toUpperCase() === "DEFAULT") ||
-              configs[0]
-            );
-            if (matchedCfg) {
-              setExamConfig({
-                number_of_questions: matchedCfg.number_of_questions || 12,
-                duration_minutes: matchedCfg.duration_minutes || 5,
-                pass_percentage: matchedCfg.pass_percentage || 40.00,
-              });
-            }
-
-            // Disqualification ONLY applies if active app is explicitly REJECTED/DISQUALIFIED with 5 violations
-            const stUpper = (activeApp.status || "").toUpperCase();
-            const isAppQualified = activeApp.qualified === true || stUpper === "QUALIFIED";
-            const appCheatCount = activeApp.cheat_count || (activeApp.exam?.cheat_count) || 0;
-            
-            if (!isAppQualified && (stUpper === "REJECTED" || stUpper === "DISQUALIFIED") && appCheatCount >= 5) {
-              setIsDisqualified(true);
-            } else {
-              setIsDisqualified(false);
-              // Clear any stale browser disqualification flags for active pending exam
-              if (cId) localStorage.removeItem(`sure_exam_disqualified_${cId}`);
-              localStorage.removeItem("sure_exam_disqualified_default_med");
-            }
+            // Check anti-cheating disqualification
+            const appCheatCount = authContext.activeApp.cheat_count || authContext.latestExam?.cheat_count || 0;
+            const isDisq = !authContext.isQualified && authContext.activeApp.status === "REJECTED" && appCheatCount >= 5;
+            setIsDisqualified(isDisq);
           } else {
+            setActiveApplication(null);
             setActiveCourseTrack(null);
-            setIsDisqualified(false);
+            setLatestSchedule(null);
+            setLatestExam(null);
+            setIsNewScheduleActive(false);
+            setIsCompleted(false);
+            setIsQualifiedCandidate(false);
           }
         }
       } catch (err) {
-        console.error("Failed to load exam context:", err);
+        console.error("Failed to load authoritative exam context:", err);
       } finally {
         if (isMounted) setFetchingData(false);
       }
@@ -156,19 +118,50 @@ function ExamInstructions() {
     }
 
     try {
-      const res = await apiClient.post(API_ENDPOINTS.EXAMS.START, {
-        course_id: activeCourseTrack.id,
-        course_name: activeCourseTrack.name,
-      }).catch(() => null);
+      // 1. Initialize live Exam record on backend (/api/exams/)
+      let backendExam = null;
+      if (activeApplication?.id) {
+        const createRes = await apiClient.post(API_ENDPOINTS.EXAMS.BASE, {
+          application: activeApplication.id,
+          level: "MIXED",
+          duration_minutes: Number(examConfig.duration_minutes) || 30,
+          pass_percentage: Number(examConfig.pass_percentage || 40).toFixed(2),
+          status: "IN_PROGRESS",
+          started_at: new Date().toISOString(),
+          proctor_name: latestSchedule?.interviewer || "SureTrust Proctor",
+        }).catch((err) => {
+          console.warn("Could not create initial Exam record on backend:", err);
+          return null;
+        });
+        backendExam = createRes?.data;
+      }
 
-      const examSession = res?.data?.exam || res?.data || {
+      const examSession = backendExam || {
         id: `SESSION-${Date.now()}`,
         course_name: activeCourseTrack.name,
-        duration_minutes: 30,
+        duration_minutes: examConfig.duration_minutes || 30,
         started_at: new Date().toISOString(),
       };
 
-      navigate("/student/exam", { state: { examSession, selectedCourse: activeCourseTrack.id } });
+      navigate("/student/exam", {
+        state: {
+          examSession: {
+            ...examSession,
+            application_id: activeApplication?.id,
+            schedule_id: latestSchedule?.id,
+            course_id: activeCourseTrack.id,
+            course_name: activeCourseTrack.name,
+            domain: activeCourseTrack.name,
+            duration_minutes: examConfig.duration_minutes || 30,
+            pass_percentage: examConfig.pass_percentage || 40.0,
+            started_at: examSession.started_at || new Date().toISOString(),
+          },
+          selectedCourse: activeCourseTrack.id,
+          courseName: activeCourseTrack.name,
+          applicationId: activeApplication?.id,
+          scheduleId: latestSchedule?.id,
+        },
+      });
     } catch (err) {
       console.error("Error starting exam:", err);
       setError(err.response?.data?.error || "Failed to start examination. Please try again.");
@@ -201,15 +194,51 @@ function ExamInstructions() {
         {isQualifiedCandidate && (
           <div style={{ backgroundColor: "#f0fdf4", border: "2px solid #22c55e", padding: "1.5rem", borderRadius: "12px", marginBottom: "1.5rem", textAlign: "center" }}>
             <div style={{ fontSize: "2.5rem", marginBottom: "8px" }}>🏆</div>
-            <h3 style={{ color: "#15803d", margin: "0 0 8px 0" }}>You Have Qualified!</h3>
-            <p style={{ color: "#166534", fontSize: "15px", margin: 0 }}>
-              Congratulations! You have already passed the screening examination for your course track. No screening test is currently pending.
+            <h3 style={{ color: "#15803d", margin: "0 0 8px 0", fontSize: "1.3rem" }}>You Have Qualified!</h3>
+            <p style={{ color: "#166534", fontSize: "15px", marginBottom: "1.25rem" }}>
+              Congratulations! You have successfully passed the screening examination for <strong>{activeCourseTrack?.name || "your course track"}</strong> and qualified for the internship.
             </p>
+            <div style={{ display: "flex", gap: "10px", justifyContent: "center", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                onClick={() => navigate("/student/exam-result")}
+                style={{ padding: "10px 22px", backgroundColor: "#059669", color: "white", border: "none", borderRadius: "8px", fontWeight: "bold", fontSize: "14px", cursor: "pointer" }}
+              >
+                📊 View Exam Result & Scorecard
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate("/student/cohort")}
+                style={{ padding: "10px 22px", backgroundColor: "#2563eb", color: "white", border: "none", borderRadius: "8px", fontWeight: "bold", fontSize: "14px", cursor: "pointer" }}
+              >
+                🚀 Go to My Cohort
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 📋 COMPLETED / EVALUATED BANNER 📋 */}
+        {!isQualifiedCandidate && isCompleted && !isDisqualified && (
+          <div style={{ backgroundColor: "#f8fafc", border: "2px solid #94a3b8", padding: "1.5rem", borderRadius: "12px", marginBottom: "1.5rem", textAlign: "center" }}>
+            <div style={{ fontSize: "2.5rem", marginBottom: "8px" }}>📋</div>
+            <h3 style={{ color: "#334155", margin: "0 0 8px 0", fontSize: "1.3rem" }}>Examination Completed</h3>
+            <p style={{ color: "#475569", fontSize: "15px", marginBottom: "1.25rem" }}>
+              You have already completed and submitted your screening examination for <strong>{activeCourseTrack?.name || "your course track"}</strong>. Your marks and status have been evaluated and recorded.
+            </p>
+            <div style={{ display: "flex", gap: "10px", justifyContent: "center", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                onClick={() => navigate("/student/exam-result")}
+                style={{ padding: "10px 22px", backgroundColor: "#2563eb", color: "white", border: "none", borderRadius: "8px", fontWeight: "bold", fontSize: "14px", cursor: "pointer" }}
+              >
+                📊 View Exam Result & Scorecard
+              </button>
+            </div>
           </div>
         )}
 
         {/* 🚨 NO ACTIVE APPLICATION WARNING BANNER 🚨 */}
-        {!fetchingData && !activeCourseTrack && !isQualifiedCandidate && (
+        {!fetchingData && !activeCourseTrack && !isQualifiedCandidate && !isCompleted && (
           <div style={{ backgroundColor: "#fffbeb", border: "2px solid #f59e0b", padding: "1.5rem", borderRadius: "12px", marginBottom: "1.5rem", textAlign: "center" }}>
             <div style={{ fontSize: "2.5rem", marginBottom: "8px" }}>📋</div>
             <h3 style={{ color: "#92400e", margin: "0 0 8px 0" }}>No Active Exam Pending</h3>
@@ -224,8 +253,17 @@ function ExamInstructions() {
 
         {/* 🚨 DISQUALIFIED ALERT BANNER 🚨 */}
         {isDisqualified && (
-          <div style={{ backgroundColor: "#fef2f2", border: "2px solid #ef4444", padding: "1rem 1.25rem", borderRadius: "10px", marginBottom: "1.5rem", color: "#991b1b", fontWeight: "bold" }}>
-            🚨 DISQUALIFIED & FLAGGED: You recorded 5 anti-cheating violations (tab switching / window focus loss) during your previous attempt. Re-attempts for this course are strictly prohibited.
+          <div style={{ backgroundColor: "#fef2f2", border: "2px solid #ef4444", padding: "1.25rem", borderRadius: "10px", marginBottom: "1.5rem", color: "#991b1b" }}>
+            <p style={{ margin: "0 0 10px 0", fontWeight: "bold" }}>
+              🚨 DISQUALIFIED & FLAGGED: You recorded 5 anti-cheating violations (tab switching / window focus loss) during your previous attempt. Re-attempts for this course are strictly prohibited.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate("/student/exam-result")}
+              style={{ padding: "8px 18px", backgroundColor: "#dc2626", color: "white", border: "none", borderRadius: "6px", fontWeight: "bold", fontSize: "13px", cursor: "pointer" }}
+            >
+              View Examination Audit Report
+            </button>
           </div>
         )}
 
@@ -239,6 +277,41 @@ function ExamInstructions() {
               🎯 {activeCourseTrack.name}
             </div>
             <span style={{ fontSize: "12px", color: "#0284c7", fontWeight: "600" }}>Active Course Application Detected</span>
+          </div>
+        )}
+
+        {/* 📅 BACKEND SCREENING EXAM SCHEDULE BANNER 📅 */}
+        {latestSchedule && (
+          <div style={{
+            backgroundColor: isNewScheduleActive ? "#f0fdf4" : "#f8fafc",
+            border: `1px solid ${isNewScheduleActive ? "#86efac" : "#cbd5e1"}`,
+            padding: "1.25rem",
+            borderRadius: "12px",
+            marginBottom: "1.5rem"
+          }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+              <h3 style={{ margin: 0, color: isNewScheduleActive ? "#15803d" : "#334155", fontSize: "1.1rem" }}>
+                📅 Screening Exam Schedule
+              </h3>
+              <span style={{
+                padding: "4px 10px",
+                borderRadius: "20px",
+                fontSize: "12px",
+                fontWeight: "bold",
+                backgroundColor: isNewScheduleActive ? "#dcfce7" : "#e2e8f0",
+                color: isNewScheduleActive ? "#166534" : "#475569",
+              }}>
+                {isCompleted ? "COMPLETED" : (latestSchedule.status || "SCHEDULED")}
+              </span>
+            </div>
+            <div style={{ fontSize: "14px", color: "#334155", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "10px", marginTop: "10px" }}>
+              <div><strong>Application:</strong> {activeApplication?.application_number || activeApplication?.id || "N/A"}</div>
+              <div><strong>Scheduled At:</strong> {latestSchedule.scheduled_at ? new Date(latestSchedule.scheduled_at).toLocaleString() : "Available On-Demand"}</div>
+              <div><strong>Examiner:</strong> {latestSchedule.interviewer || "SureTrust Examination Team"}</div>
+              {latestSchedule.meeting_link && (
+                <div><strong>Meeting:</strong> <a href={latestSchedule.meeting_link} target="_blank" rel="noreferrer" style={{ color: "#2563eb" }}>Join Meeting</a></div>
+              )}
+            </div>
           </div>
         )}
 
@@ -262,14 +335,31 @@ function ExamInstructions() {
           </ul>
         </div>
 
-        <div style={{ display: "flex", gap: "1rem", marginTop: "1.5rem" }}>
+        <div style={{ display: "flex", gap: "1rem", marginTop: "1.5rem", flexWrap: "wrap" }}>
           {isQualifiedCandidate ? (
+            <>
+              <button
+                type="button"
+                onClick={() => navigate("/student/exam-result")}
+                style={{ flex: 1, minWidth: "200px", padding: "14px", backgroundColor: "#059669", color: "white", border: "none", borderRadius: "8px", fontWeight: "bold", fontSize: "15px", cursor: "pointer" }}
+              >
+                📊 View Exam Result & Scorecard
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate("/student/cohort")}
+                style={{ flex: 1, minWidth: "200px", padding: "14px", backgroundColor: "#2563eb", color: "white", border: "none", borderRadius: "8px", fontWeight: "bold", fontSize: "15px", cursor: "pointer" }}
+              >
+                🚀 Continue to My Cohort →
+              </button>
+            </>
+          ) : isCompleted ? (
             <button
               type="button"
-              disabled
-              style={{ flex: 1, padding: "14px", backgroundColor: "#10b981", color: "white", border: "none", borderRadius: "8px", fontWeight: "bold", fontSize: "16px", cursor: "not-allowed" }}
+              onClick={() => navigate("/student/exam-result")}
+              style={{ flex: 1, padding: "14px", backgroundColor: "#2563eb", color: "white", border: "none", borderRadius: "8px", fontWeight: "bold", fontSize: "16px", cursor: "pointer" }}
             >
-              Passed & Qualified ✓ (No Exam Pending)
+              📊 View Exam Result & Scorecard
             </button>
           ) : !profileComplete ? (
             <Link to="/student/profile" style={{ flex: 1, padding: "14px", textAlign: "center", backgroundColor: "#d97706", color: "white", borderRadius: "8px", textDecoration: "none", fontWeight: "bold", fontSize: "16px" }}>
@@ -279,15 +369,23 @@ function ExamInstructions() {
             <Link to="/student/apply-course" style={{ flex: 1, padding: "14px", textAlign: "center", backgroundColor: "#2563eb", color: "white", borderRadius: "8px", textDecoration: "none", fontWeight: "bold", fontSize: "16px" }}>
               Register / Apply for a Course →
             </Link>
+          ) : isDisqualified ? (
+            <button
+              type="button"
+              onClick={() => navigate("/student/exam-result")}
+              style={{ flex: 1, padding: "14px", backgroundColor: "#dc2626", color: "white", border: "none", borderRadius: "8px", fontWeight: "bold", fontSize: "16px", cursor: "pointer" }}
+            >
+              📊 View Exam Audit & Result
+            </button>
           ) : (
             <button
               type="button"
               className={styles.startButton}
               onClick={handleStartExam}
-              disabled={loading || isDisqualified || fetchingData}
-              style={{ flex: 1, opacity: (isDisqualified || fetchingData) ? 0.6 : 1, cursor: (isDisqualified || fetchingData) ? "not-allowed" : "pointer" }}
+              disabled={loading || fetchingData}
+              style={{ flex: 1, opacity: fetchingData ? 0.6 : 1, cursor: fetchingData ? "not-allowed" : "pointer" }}
             >
-              {loading ? "Initializing Session..." : isDisqualified ? "Disqualified (Attempt Blocked)" : "Start Examination Now"}
+              {loading ? "Initializing Session..." : "Start Examination Now"}
             </button>
           )}
         </div>

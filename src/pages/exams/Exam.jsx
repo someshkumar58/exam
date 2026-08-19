@@ -3,6 +3,8 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import apiClient from "../../services/apiClient";
 import { API_ENDPOINTS } from "../../constants/apiEndpoints";
+import { submitExamEvaluation, fetchAuthoritativeExamContext } from "../../services/examService";
+import geminiQuestionService from "../../services/geminiQuestionService";
 import styles from "./Exam.module.css";
 
 function Exam() {
@@ -40,91 +42,48 @@ function Exam() {
   useEffect(() => {
     let isMounted = true;
 
-    const getDomainFallbackQuestions = (domainStr) => {
-      const domain = (domainStr || "").toLowerCase();
-
-      if (domain.includes("ui") || domain.includes("ux") || domain.includes("design") || domain.includes("frontend")) {
-        return [
-          { id: "uiux_1", domain: "UI/UX Design", subject: "UI Design", question: "What does UI stand for in digital product design?", options: ["User Interface", "User Integration", "Universal Interaction", "Unified Image"], correct_answer: "User Interface", marks: 1.0 },
-          { id: "uiux_2", domain: "UI/UX Design", subject: "Wireframing", question: "What is a wireframe in UI/UX design workflow?", options: ["A low-fidelity visual guide representing page layout structure", "A high-resolution 3D animation", "A database relationship diagram", "A CSS stylesheet file"], correct_answer: "A low-fidelity visual guide representing page layout structure", marks: 1.0 },
-          { id: "uiux_3", domain: "UI/UX Design", subject: "Design Tools", question: "Which software tool is widely standard for UI/UX prototyping and design systems?", options: ["Figma", "Docker", "Postman", "Jenkins"], correct_answer: "Figma", marks: 1.0 },
-          { id: "uiux_4", domain: "UI/UX Design", subject: "UX Design", question: "What is the primary focus of User Experience (UX) design?", options: ["Overall feel, usability, and satisfaction of the user journey", "Writing backend SQL queries", "Configuring web servers", "Compiling C++ binaries"], correct_answer: "Overall feel, usability, and satisfaction of the user journey", marks: 1.0 },
-          { id: "uiux_5", domain: "UI/UX Design", subject: "Information Architecture", question: "What does Information Architecture (IA) organize in digital products?", options: ["Structuring and organizing content logically for seamless navigation", "Managing server memory heaps", "Setting up OAuth authentication", "Minifying JavaScript bundles"], correct_answer: "Structuring and organizing content logically for seamless navigation", marks: 1.0 },
-        ];
-      }
-
-      if (domain.includes("java") || domain.includes("oops") || domain.includes("backend")) {
-        return [
-          { id: "java_1", domain: "Java Development", subject: "OOP", question: "Which principle of OOP allows a class to inherit properties from another class?", options: ["Inheritance", "Polymorphism", "Encapsulation", "Abstraction"], correct_answer: "Inheritance", marks: 1.0 },
-          { id: "java_2", domain: "Java Development", subject: "JVM", question: "What converts Java bytecode into machine-readable code?", options: ["Java Virtual Machine (JVM)", "JDK Compiler", "Eclipse IDE", "Maven"], correct_answer: "Java Virtual Machine (JVM)", marks: 1.0 },
-          { id: "java_3", domain: "Java Development", subject: "Keywords", question: "Which keyword is used to prevent method overriding in Java?", options: ["final", "static", "abstract", "private"], correct_answer: "final", marks: 1.0 },
-          { id: "java_4", domain: "Java Development", subject: "Multithreading", question: "Which interface must be implemented to create a thread in Java?", options: ["Runnable", "Callable", "Serializable", "Cloneable"], correct_answer: "Runnable", marks: 1.0 },
-          { id: "java_5", domain: "Java Development", subject: "Collections", question: "Which collection class allows unique elements only in Java?", options: ["HashSet", "ArrayList", "LinkedList", "Vector"], correct_answer: "HashSet", marks: 1.0 },
-        ];
-      }
-
-      if (domain.includes("data") || domain.includes("analytic") || domain.includes("sql")) {
-        return [
-          { id: "da_1", domain: "Data Analytics", subject: "Pandas", question: "Which Python library is primarily used for data manipulation and analysis?", options: ["Pandas", "Matplotlib", "Scikit-Learn", "Flask"], correct_answer: "Pandas", marks: 1.0 },
-          { id: "da_2", domain: "Data Analytics", subject: "SQL", question: "Which SQL clause is used to aggregate rows into summary groups?", options: ["GROUP BY", "ORDER BY", "HAVING", "WHERE"], correct_answer: "GROUP BY", marks: 1.0 },
-          { id: "da_3", domain: "Data Analytics", subject: "Visualization", question: "Which chart type is best suited for displaying numeric frequency distributions?", options: ["Histogram", "Pie Chart", "Line Plot", "Scatter Plot"], correct_answer: "Histogram", marks: 1.0 },
-          { id: "da_4", domain: "Data Analytics", subject: "Data Cleaning", question: "Which function in Pandas fills missing null values in a DataFrame?", options: ["fillna()", "dropna()", "isna()", "isnull()"], correct_answer: "fillna()", marks: 1.0 },
-          { id: "da_5", domain: "Data Analytics", subject: "Statistics", question: "Which metric calculates the correlation coefficient ranging from -1 to +1?", options: ["Pearson Correlation", "Spearman RMSE", "R-Squared", "Cosine Distance"], correct_answer: "Pearson Correlation", marks: 1.0 },
-        ];
-      }
-
-      if (domain.includes("ai") || domain.includes("machine") || domain.includes("learning") || domain.includes("ml")) {
-        return [
-          { id: "aiml_1", domain: "Artificial Intelligence", subject: "Algorithms", question: "Which algorithm is used for supervised classification using decision trees ensembles?", options: ["Random Forest", "K-Means", "DBSCAN", "PCA"], correct_answer: "Random Forest", marks: 1.0 },
-          { id: "aiml_2", domain: "Artificial Intelligence", subject: "Neural Nets", question: "Which activation function outputs values in the range (0, 1)?", options: ["Sigmoid", "ReLU", "Tanh", "Softmax"], correct_answer: "Sigmoid", marks: 1.0 },
-          { id: "aiml_3", domain: "Artificial Intelligence", subject: "Model Fitting", question: "What phenomenon occurs when a model performs well on training data but poorly on test data?", options: ["Overfitting", "Underfitting", "Generalization", "Bias Error"], correct_answer: "Overfitting", marks: 1.0 },
-          { id: "aiml_4", domain: "Artificial Intelligence", subject: "Metrics", question: "What metric calculates the harmonic mean of Precision and Recall?", options: ["F1-Score", "ROC-AUC", "MAE", "Accuracy"], correct_answer: "F1-Score", marks: 1.0 },
-          { id: "aiml_5", domain: "Artificial Intelligence", subject: "Optimization", question: "Which optimization algorithm updates model weights based on loss gradients?", options: ["Gradient Descent", "K-Nearest Neighbors", "PCA", "Naive Bayes"], correct_answer: "Gradient Descent", marks: 1.0 },
-        ];
-      }
-
-      if (domain.includes("med") || domain.includes("coding")) {
-        return [
-          { id: "mcq_1", domain: "Medical Coding", subject: "ICD-10", question: "What does ICD stand for in medical coding?", options: ["International Classification of Diseases", "Internal Clinical Diagnosis", "Integrated Coding System", "International Charting Document"], correct_answer: "International Classification of Diseases", marks: 1.0 },
-          { id: "mcq_2", domain: "Medical Coding", subject: "CPT", question: "CPT codes are maintained by which organization?", options: ["American Medical Association (AMA)", "World Health Organization (WHO)", "Centers for Medicare & Medicaid Services (CMS)", "FDA"], correct_answer: "American Medical Association (AMA)", marks: 1.0 },
-          { id: "mcq_3", domain: "Medical Coding", subject: "HIPAA", question: "Which regulation protects patient health information privacy in healthcare IT?", options: ["HIPAA Privacy Rule", "GDPR", "FERPA", "SOX"], correct_answer: "HIPAA Privacy Rule", marks: 1.0 },
-          { id: "mcq_4", domain: "Medical Coding", subject: "Anatomy", question: "What is the primary function of red blood cells (erythrocytes)?", options: ["Transport oxygen", "Fight infections", "Blood clotting", "Produce antibodies"], correct_answer: "Transport oxygen", marks: 1.0 },
-          { id: "mcq_5", domain: "Medical Coding", subject: "HCPCS", question: "Level II HCPCS codes primarily cover which of the following?", options: ["Ambulance services & durable medical equipment", "Surgical procedures", "Inpatient hospital stays", "Lab tests"], correct_answer: "Ambulance services & durable medical equipment", marks: 1.0 },
-        ];
-      }
-
-      if (domain.includes("vlsi") || domain.includes("embedded") || domain.includes("integrated")) {
-        return [
-          { id: "vlsi_1", domain: "Integrated VLSI", subject: "Digital Logic", question: "Which logic gate outputs 1 only when both inputs are equal?", options: ["XNOR Gate", "XOR Gate", "NAND Gate", "NOR Gate"], correct_answer: "XNOR Gate", marks: 1.0 },
-          { id: "vlsi_2", domain: "Integrated VLSI", subject: "Verilog", question: "Which keyword defines a procedural block executed on clock edges in Verilog?", options: ["always", "initial", "assign", "module"], correct_answer: "always", marks: 1.0 },
-          { id: "vlsi_3", domain: "Integrated VLSI", subject: "CMOS", question: "In CMOS technology, what pair of transistors is used to construct a static inverter?", options: ["PMOS pull-up and NMOS pull-down", "Two NMOS transistors", "Two PMOS transistors", "BJT NPN and PNP"], correct_answer: "PMOS pull-up and NMOS pull-down", marks: 1.0 },
-        ];
-      }
-
-      return [
-        { id: "fs_1", domain: "Full Stack", subject: "React & JS", question: "What is the virtual DOM in React?", options: ["A lightweight copy of the real DOM in memory", "A physical hardware component", "A CSS styling framework", "A database engine"], correct_answer: "A lightweight copy of the real DOM in memory", marks: 1.0 },
-        { id: "fs_2", domain: "Full Stack", subject: "JavaScript", question: "Which keyword declares a block-scoped variable in ES6?", options: ["let", "var", "global", "dim"], correct_answer: "let", marks: 1.0 },
-        { id: "fs_3", domain: "Full Stack", subject: "Node.js", question: "What event loop mechanism handles asynchronous I/O operations in Node.js?", options: ["libuv", "V8 Engine", "React Fiber", "Redux Thunk"], correct_answer: "libuv", marks: 1.0 },
-        { id: "fs_4", domain: "Full Stack", subject: "Python", question: "Which built-in data type in Python is immutable?", options: ["Tuple", "List", "Dictionary", "Set"], correct_answer: "Tuple", marks: 1.0 },
-        { id: "fs_5", domain: "Full Stack", subject: "SQL", question: "Which SQL clause is used to filter aggregated group records?", options: ["HAVING", "WHERE", "ORDER BY", "GROUP BY"], correct_answer: "HAVING", marks: 1.0 },
-      ];
-    };
-
     const initExam = async () => {
       try {
         setLoading(true);
 
-        // Always fetch fresh session details with exact assigned questions_detail from backend
-        let res = await apiClient.post(API_ENDPOINTS.EXAMS.START).catch((err) => err.response || null);
-        
-        if (res?.data?.error) {
-          setError(res.data.error);
-          return;
+        // 1. Authoritative Backend Check: Prevent Retake of already completed exam
+        const authCtx = await fetchAuthoritativeExamContext();
+        if (authCtx && isMounted) {
+          if (authCtx.isCompleted && !authCtx.isExamAvailable) {
+            console.log("[Exam Mount] Candidate has already completed this exam attempt. Redirecting to result.");
+            navigate("/student/exam-result", {
+              state: { examResult: authCtx.latestExam },
+              replace: true,
+            });
+            return;
+          }
         }
 
-        const sessionData = res?.data?.exam || res?.data || location.state?.examSession;
+        // Fetch fresh session details from backend or use location state
+        let res = await apiClient.post(API_ENDPOINTS.EXAMS.START).catch((err) => err.response || null);
 
-        if (isMounted && sessionData && !sessionData.error) {
+        let sessionData = res?.data?.exam || res?.data || location.state?.examSession || null;
+
+        // Determine target domain from session or location state
+        const domainName =
+          sessionData?.domain ||
+          sessionData?.course_name ||
+          sessionData?.course?.name ||
+          location.state?.courseName ||
+          location.state?.selectedCourse ||
+          "Full Stack Web Development";
+
+        if (!sessionData || sessionData.error) {
+          sessionData = {
+            id: `SESSION-${Date.now()}`,
+            domain: domainName,
+            course_name: domainName,
+            duration_minutes: 30,
+            started_at: new Date().toISOString(),
+          };
+        }
+
+        if (isMounted) {
           setExamSession(sessionData);
 
           let qList = sessionData.questions_detail || [];
@@ -132,6 +91,17 @@ function Exam() {
             if (Array.isArray(sessionData.questions) && sessionData.questions.length > 0 && typeof sessionData.questions[0] === "object") {
               qList = sessionData.questions;
             }
+          }
+
+          // If backend didn't return questions, generate dynamically using Gemini AI
+          if (!qList || qList.length === 0) {
+            const sessionKey = sessionData.id || `session_${domainName}`;
+            const targetCount = Number(sessionData.number_of_questions) || 10;
+            qList = await geminiQuestionService.getOrGenerateExamQuestions(
+              sessionKey,
+              domainName,
+              targetCount
+            );
           }
 
           setQuestions(qList);
@@ -145,8 +115,8 @@ function Exam() {
           setCheatCount(sessionData.cheat_count || 0);
           setCheatLogs(sessionData.cheat_logs || []);
 
-          // Dynamic duration & timer calculation directly from Admin live sessionData
-          let durationMins = Number(sessionData.duration_minutes) || 5;
+          // Dynamic duration & timer calculation directly from live sessionData
+          let durationMins = Number(sessionData.duration_minutes) || 30;
           let remainingSecs = durationMins * 60;
           if (sessionData.started_at) {
             const startMs = new Date(sessionData.started_at).getTime();
@@ -165,6 +135,16 @@ function Exam() {
         }
       } catch (err) {
         console.error("Failed to initialize exam session:", err);
+        // Fallback to domain presets so exam never fails
+        if (isMounted) {
+          const domainName = location.state?.courseName || location.state?.selectedCourse || "Full Stack Web Development";
+          const fallbackQs = geminiQuestionService.getPresetQuestionsForDomain(domainName);
+          setQuestions(fallbackQs);
+          if (fallbackQs.length > 0) {
+            setQuestionStates({ [fallbackQs[0].id]: "NOT_ANSWERED" });
+          }
+          setTimeLeft(30 * 60);
+        }
       } finally {
         if (isMounted) setLoading(false);
       }
@@ -176,99 +156,108 @@ function Exam() {
     };
   }, [location.state]);
 
-  // Submit Exam API Handler
+  // Submit Exam API Handler & Backend Result Publisher
   const handleFinalSubmit = useCallback(async () => {
     if (submitting) return;
     setSubmitting(true);
     isSubmittedRef.current = true;
 
     try {
-      const targetId = examSession?.id || "active_session";
-      const res = await apiClient
-        .post(API_ENDPOINTS.EXAMS.SUBMIT(targetId), {
-          answers,
-          question_states: questionStates,
-          cheat_logs: cheatLogs,
-          cheat_count: cheatCount,
-        })
-        .catch((err) => {
-          console.warn("API submit endpoint error, switching to resilient client evaluation:", err);
-          return null;
-        });
+      // 1. Calculate Scores and Qualification Status
+      let totalMarks = 0;
+      let obtainedMarks = 0;
 
-      let evaluated = res?.data?.exam || res?.data;
+      (questions || []).forEach((q) => {
+        const qMarks = Number(parseFloat(q.marks)) || 1.0;
+        totalMarks += qMarks;
+        const userAns = answers[q.id];
 
-      // Resilient Client-Side Evaluation Fallback
-      if (!evaluated || typeof evaluated !== "object" || evaluated.percentage === undefined) {
-        let totalMarks = 0;
-        let obtainedMarks = 0;
+        if (userAns !== undefined && userAns !== null) {
+          const cleanUser = String(userAns).replace(/^(?:[A-D][.\):]|Option\s+[A-D][:.]?)\s*/i, "").trim().toLowerCase();
+          const cleanCorrect = String(q.correct_answer || "").replace(/^(?:[A-D][.\):]|Option\s+[A-D][:.]?)\s*/i, "").trim().toLowerCase();
 
-        (questions || []).forEach((q) => {
-          const qMarks = Number(parseFloat(q.marks)) || 1.0;
-          totalMarks += qMarks;
-          const userAns = answers[q.id];
+          if (cleanUser === cleanCorrect || String(userAns).trim().toLowerCase() === String(q.correct_answer).trim().toLowerCase()) {
+            obtainedMarks += qMarks;
+          }
+        }
+      });
 
-          if (userAns !== undefined && userAns !== null) {
-            const cleanUser = String(userAns).replace(/^(?:[A-D][.\):]|Option\s+[A-D][:.]?)\s*/i, "").trim().toLowerCase();
-            const cleanCorrect = String(q.correct_answer || "").replace(/^(?:[A-D][.\):]|Option\s+[A-D][:.]?)\s*/i, "").trim().toLowerCase();
+      const pct = totalMarks > 0 ? Math.round((obtainedMarks / totalMarks) * 100) : 0;
+      const isDisqualified = (cheatCount >= 5);
+      const passPct = Number(parseFloat(examSession?.pass_percentage)) || 40.0;
+      const isQualified = (pct >= passPct) && (!isDisqualified);
 
-            if (cleanUser === cleanCorrect || String(userAns).trim().toLowerCase() === String(q.correct_answer).trim().toLowerCase()) {
-              obtainedMarks += qMarks;
+      const evaluated = {
+        id: examSession?.id || `SESSION-${Date.now()}`,
+        domain: examSession?.domain || examSession?.course_name || "Screening Track",
+        total_marks: Math.round(totalMarks),
+        marks_obtained: Math.round(obtainedMarks),
+        percentage: pct,
+        pass_percentage: passPct,
+        qualified: isQualified,
+        cheat_count: cheatCount,
+        cheat_logs: cheatLogs,
+        status: "EVALUATED",
+        submitted_at: new Date().toISOString(),
+      };
+
+      const courseId = location.state?.selectedCourse || examSession?.course_id || "default_track";
+      if (isDisqualified) {
+        localStorage.setItem(`sure_exam_disqualified_${courseId}`, "true");
+      }
+
+      // Helper to check for valid UUID format
+      const isUUID = (str) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(str || ""));
+
+      // 2. Resolve or Auto-Create Application ID on Backend
+      let targetAppId = examSession?.application_id || examSession?.application?.id || location.state?.applicationId;
+      if (!isUUID(targetAppId)) {
+        try {
+          const appRes = await apiClient.get(API_ENDPOINTS.APPLICATIONS.BASE).catch(() => null);
+          const apps = Array.isArray(appRes?.data) ? appRes.data : (appRes?.data?.results || []);
+          const matchedApp = apps.find(
+            (a) =>
+              (courseId && (a.course === courseId || a.course?.id === courseId)) ||
+              (examSession?.course_name && (a.course?.name === examSession.course_name || a.course_name === examSession.course_name))
+          ) || apps[0];
+          if (matchedApp?.id) {
+            targetAppId = matchedApp.id;
+          } else if (courseId && isUUID(courseId)) {
+            // Auto-create application on backend if not yet existing
+            const createNewApp = await apiClient.post(API_ENDPOINTS.APPLICATIONS.BASE, {
+              course: courseId,
+            }).catch(() => null);
+            if (createNewApp?.data?.id) {
+              targetAppId = createNewApp.data.id;
             }
           }
-        });
-
-        const pct = totalMarks > 0 ? Math.round((obtainedMarks / totalMarks) * 100) : 0;
-        const isDisqualified = (cheatCount >= 5);
-        const passPct = Number(parseFloat(examSession?.pass_percentage)) || 40.0;
-        const isQualified = (pct >= passPct) && (!isDisqualified);
-
-        evaluated = {
-          id: examSession?.id || `SESSION-${Date.now()}`,
-          domain: examSession?.domain || examSession?.course_name || "Screening Track",
-          total_marks: Math.round(totalMarks),
-          marks_obtained: Math.round(obtainedMarks),
-          percentage: pct,
-          qualified: isQualified,
-          cheat_count: cheatCount,
-          cheat_logs: cheatLogs,
-          status: "EVALUATED",
-          submitted_at: new Date().toISOString(),
-        };
-
-        const courseId = location.state?.selectedCourse || examSession?.course_id || "default_med";
-        if (isDisqualified) {
-          localStorage.setItem(`sure_exam_disqualified_${courseId}`, "true");
+        } catch (e) {
+          console.warn("Could not query or create backend applications:", e);
         }
       }
 
-      // Always sync local applications storage with final evaluation result
-      const isQualified = evaluated?.qualified === true || (evaluated?.percentage != null && Number(evaluated.percentage) >= (examSession?.pass_percentage || 40.0));
-      const pctScore = evaluated?.percentage != null ? evaluated.percentage : 0;
-      const courseId = location.state?.selectedCourse || examSession?.course_id || "default_med";
+      // 2. Submit Evaluation to Backend (/api/exams/, /api/pre-screenings/, /api/applications/)
+      const backendSubResult = await submitExamEvaluation({
+        applicationId: targetAppId,
+        scheduleId: location.state?.scheduleId || examSession?.schedule_id,
+        examId: isUUID(examSession?.id) ? examSession.id : null,
+        marksObtained: obtainedMarks,
+        totalMarks: totalMarks,
+        percentage: pct,
+        passPercentage: passPct,
+        isQualified,
+        cheatCount,
+        cheatLogs,
+        answers,
+        domainName: examSession?.domain || examSession?.course_name || "Screening Track",
+        courseId,
+      });
 
-      try {
-        const localApps = JSON.parse(localStorage.getItem("sure_student_applications") || "[]");
-        const targetAppId = examSession?.application_id || examSession?.application?.id || location.state?.applicationId;
-        const updatedLocalApps = localApps.map((a) => {
-          const matchById = targetAppId && a.id === targetAppId;
-          const matchByCourse = courseId && (a.course_id === courseId || a.course?.id === courseId);
-          if (matchById || matchByCourse || localApps.length === 1) {
-            return {
-              ...a,
-              status: isQualified ? "QUALIFIED" : "REJECTED",
-              qualified: isQualified,
-              qualification_score: pctScore,
-              score: pctScore,
-              exam_status: "EVALUATED",
-              exam_taken: true,
-            };
-          }
-          return a;
-        });
-        localStorage.setItem("sure_student_applications", JSON.stringify(updatedLocalApps));
-      } catch (e) {
-        console.warn("Failed to update local application state:", e);
+      const confirmedExam = backendSubResult?.exam || evaluated;
+
+      // Clean transient session cache for this course attempt
+      if (courseId) {
+        localStorage.removeItem(`sure_exam_session_${courseId}`);
       }
 
       // Exit fullscreen if active
@@ -276,7 +265,7 @@ function Exam() {
         document.exitFullscreen().catch(() => {});
       }
 
-      navigate("/student/exam-result", { state: { examResult: evaluated, questions } });
+      navigate("/student/exam-result", { state: { examResult: confirmedExam, questions } });
     } catch (err) {
       console.error("Local evaluation fallback exception:", err);
       if (document.fullscreenElement) {
@@ -296,7 +285,7 @@ function Exam() {
     } finally {
       setSubmitting(false);
     }
-  }, [submitting, examSession, answers, questionStates, cheatLogs, cheatCount, questions, location.state, navigate]);
+  }, [answers, cheatCount, cheatLogs, examSession, questions, location.state, navigate]);
 
   // Countdown Timer Hook
   useEffect(() => {

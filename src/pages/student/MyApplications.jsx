@@ -19,38 +19,80 @@ function MyApplications() {
   const loadApplications = async () => {
     try {
       setLoading(true);
-      const res = await apiClient.get(API_ENDPOINTS.APPLICATIONS.BASE).catch(() => null);
-      const apps = Array.isArray(res?.data) ? res.data : (res?.data?.results || []);
+      const [appRes, schedRes, examRes] = await Promise.all([
+        apiClient.get(API_ENDPOINTS.APPLICATIONS.BASE).catch(() => null),
+        apiClient.get(API_ENDPOINTS.PRE_SCREENINGS.BASE).catch(() => null),
+        apiClient.get(API_ENDPOINTS.EXAMS.BASE).catch(() => null),
+      ]);
 
-      // If backend API call succeeded, sync live DB applications directly and purge stale storage
-      if (res && res.data != null) {
-        localStorage.setItem("sure_student_applications", JSON.stringify(apps));
-        const validCourseIds = apps.map((a) => a.course?.id || a.course_id).filter(Boolean);
-        localStorage.setItem("sure_applied_course_ids", JSON.stringify(validCourseIds));
+      const parseList = (res) => {
+        const d = res?.data;
+        if (!d) return [];
+        if (Array.isArray(d)) return d;
+        if (Array.isArray(d.results)) return d.results;
+        return [];
+      };
 
-        Object.keys(localStorage).forEach((key) => {
-          if (key.startsWith("sure_exam_disqualified_")) {
-            const cId = key.replace("sure_exam_disqualified_", "");
-            if (!validCourseIds.includes(cId)) {
-              localStorage.removeItem(key);
+      const apps = parseList(appRes);
+      const schedules = parseList(schedRes);
+      const exams = parseList(examRes);
+
+      // Map schedules and exams to applications
+      const enrichedApps = apps.map((app) => {
+        const appSchedules = schedules.filter((s) => s.application === app.id || s.application?.id === app.id);
+        appSchedules.sort((a, b) => new Date(b.scheduled_at || b.updated_at || 0) - new Date(a.scheduled_at || a.updated_at || 0));
+        const latestSched = appSchedules[0] || null;
+
+        const appExams = exams.filter((e) => e.application === app.id || e.application?.id === app.id);
+        appExams.sort((a, b) => new Date(b.submitted_at || b.created_at || 0) - new Date(a.submitted_at || a.created_at || 0));
+        const latestExam = appExams[0] || null;
+
+        const isExamSubmitted = Boolean(
+          latestExam && (latestExam.status === "EVALUATED" || latestExam.status === "SUBMITTED" || latestExam.submitted_at)
+        );
+
+        let isScheduledActive = false;
+        if (latestSched) {
+          const schedStatus = (latestSched.status || "").toUpperCase();
+          if (schedStatus === "SCHEDULED" || schedStatus === "RESCHEDULED") {
+            if (!isExamSubmitted) {
+              isScheduledActive = true;
+            } else {
+              const lastSubmitTime = new Date(latestExam.submitted_at || latestExam.created_at || 0).getTime();
+              const schedTime = new Date(latestSched.scheduled_at || latestSched.updated_at || latestSched.created_at || 0).getTime();
+              if (schedTime > lastSubmitTime + 60000) {
+                isScheduledActive = true;
+              }
             }
           }
-        });
-      }
+        }
 
-      const masterAppsList = [...apps];
+        return {
+          ...app,
+          latest_schedule: latestSched,
+          latest_exam: latestExam,
+          is_scheduled_active: isScheduledActive,
+          is_exam_completed: isExamSubmitted && !isScheduledActive,
+          qualification_score: latestExam?.percentage != null ? latestExam.percentage : app.qualification_score,
+          marks_obtained: latestExam?.marks_obtained != null ? latestExam.marks_obtained : app.marks_obtained,
+          total_marks: latestExam?.total_marks != null ? latestExam.total_marks : app.total_marks,
+        };
+      });
+
       // Sort newest first
-      masterAppsList.sort((x, y) => new Date(y.created_at || y.applied_at || 0) - new Date(x.created_at || x.applied_at || 0));
+      enrichedApps.sort((x, y) => new Date(y.created_at || y.applied_at || 0) - new Date(x.created_at || x.applied_at || 0));
 
       const activeList = [];
       const pastList = [];
 
-      masterAppsList.forEach((app) => {
+      enrichedApps.forEach((app) => {
         const st = (app.status || "").toUpperCase();
         const isQualified = st === "QUALIFIED" || st === "COHORT_ASSIGNED" || app.qualified === true;
-        const isDisqualified = !isQualified && ((app.cheat_count && app.cheat_count >= 5) || app.qualified === false || st === "REJECTED" || st === "DISQUALIFIED");
+        const isDisqualified = !isQualified && !app.is_scheduled_active && ((app.cheat_count && app.cheat_count >= 5) || app.qualified === false || st === "REJECTED" || st === "DISQUALIFIED");
 
-        if (isQualified) {
+        if (app.is_scheduled_active) {
+          activeList.push(app);
+        } else if (isQualified) {
           activeList.push(app);
         } else if (isDisqualified || ["REJECTED", "EXAM_FAILED", "COMPLETED"].includes(st)) {
           pastList.push(app);
@@ -216,17 +258,30 @@ function MyApplications() {
                     <strong>Status</strong>
                     <span
                       style={{
-                        backgroundColor: isQualified ? "#dcfce7" : (isExamTaken ? "#fef3c7" : "#dbeafe"),
-                        color: isQualified ? "#166534" : (isExamTaken ? "#92400e" : "#1e40af"),
+                        backgroundColor: activeApp.is_scheduled_active ? "#dcfce7" : (isQualified ? "#dcfce7" : (isExamTaken ? "#fef3c7" : "#dbeafe")),
+                        color: activeApp.is_scheduled_active ? "#15803d" : (isQualified ? "#166534" : (isExamTaken ? "#92400e" : "#1e40af")),
                         fontWeight: "bold",
                         padding: "4px 12px",
                         borderRadius: "12px",
                         fontSize: "13px",
                       }}
                     >
-                      {isQualified ? `🏆 QUALIFIED (${formattedScoreStr})` : (isExamTaken ? `EXAM GIVEN (${formattedScoreStr})` : "📋 EXAM PENDING")}
+                      {activeApp.is_scheduled_active
+                        ? `📅 EXAM SCHEDULED (${activeApp.latest_schedule?.status || "SCHEDULED"})`
+                        : isQualified
+                        ? `🏆 QUALIFIED (${formattedScoreStr})`
+                        : isExamTaken
+                        ? `EXAM GIVEN (${formattedScoreStr})`
+                        : "📋 EXAM PENDING"}
                     </span>
                   </div>
+
+                  {activeApp.latest_schedule && (
+                    <div className={styles.row}>
+                      <strong>Schedule Info</strong>
+                      <span>{activeApp.latest_schedule.scheduled_at ? new Date(activeApp.latest_schedule.scheduled_at).toLocaleString() : "Available"} ({activeApp.latest_schedule.interviewer || "Examiner"})</span>
+                    </div>
+                  )}
 
                   <div className={styles.row}>
                     <strong>Applied On</strong>
@@ -243,7 +298,15 @@ function MyApplications() {
                       View Status & Marks 📊
                     </button>
 
-                    {isQualified ? (
+                    {activeApp.is_scheduled_active ? (
+                      <Link
+                        to="/student/exam-instructions"
+                        className={styles.button}
+                        style={{ flex: 2, backgroundColor: "#059669", textAlign: "center" }}
+                      >
+                        Start Scheduled Exam →
+                      </Link>
+                    ) : isQualified ? (
                       <Link
                         to="/student/cohort"
                         className={styles.button}
@@ -262,14 +325,13 @@ function MyApplications() {
                       </button>
                     ) : (
                       <Link
-                        to="/student/exams"
+                        to="/student/exam-instructions"
                         className={styles.button}
                         style={{ flex: 2, backgroundColor: "#059669", textAlign: "center" }}
                       >
                         Take Screening Exam →
                       </Link>
                     )}
-
                   </div>
                 </div>
               );
